@@ -1328,8 +1328,8 @@ def git_commit(path: Path, *, short: bool = False) -> str | None:
     return result.stdout.strip() or None
 
 
-def repo_current_branch() -> str | None:
-    return git_branch(repo_dir())
+def repo_current_branch(key: str | None = None) -> str | None:
+    return git_branch(repo_dir(key))
 
 
 def repo_head_commit(short: bool = False) -> str | None:
@@ -1371,12 +1371,12 @@ def version_summary() -> str:
     return "\n".join(lines)
 
 
-def git_ref_exists(ref: str) -> bool:
-    result = run_capture(["git", "rev-parse", "--verify", "--quiet", ref], cwd=repo_dir(), check=False)
+def git_ref_exists(ref: str, key: str | None = None) -> bool:
+    result = run_capture(["git", "rev-parse", "--verify", "--quiet", ref], cwd=repo_dir(key), check=False)
     return result.returncode == 0
 
 
-def git_assert_remote_branch(branch: str) -> None:
+def git_assert_remote_branch(branch: str, key: str | None = None) -> None:
     """Fail with an actionable message when origin/<branch> cannot resolve.
 
     Callers reset and clean the working tree before checking the target out, so
@@ -1385,9 +1385,9 @@ def git_assert_remote_branch(branch: str) -> None:
     exist as origin/<name>, so a tag target could never have worked here.
     Call this after fetching origin and before touching the working tree.
     """
-    if git_ref_exists(f"refs/remotes/origin/{branch}"):
+    if git_ref_exists(f"refs/remotes/origin/{branch}", key):
         return
-    if git_ref_exists(f"refs/tags/{branch}"):
+    if git_ref_exists(f"refs/tags/{branch}", key):
         raise SystemExit(
             f"'{branch}' is a tag, not a branch, so origin/{branch} does not exist.\n"
             f"Build the tag from source with './lab build {branch}', "
@@ -1454,13 +1454,13 @@ def git_prepare_tag(tag: str) -> None:
     run(["git", "checkout", "--detach", f"refs/tags/{tag}"], cwd=target)
 
 
-def git_refresh_current_branch() -> str:
-    branch = repo_current_branch()
+def git_refresh_current_branch(key: str | None = None) -> str:
+    branch = repo_current_branch(key)
     if not branch:
         raise SystemExit("The cached checkout is not on a named branch. Use deploy-branch explicitly if you want to switch branches.")
-    target = repo_dir()
+    target = repo_dir(key)
     run(["git", "fetch", "--prune", "origin"], cwd=target)
-    git_assert_remote_branch(branch)
+    git_assert_remote_branch(branch, key)
     run(["git", "reset", "--hard", f"origin/{branch}"], cwd=target)
     return branch
 
