@@ -22,7 +22,7 @@ from __future__ import annotations
 import argparse
 import sys
 
-from . import commands, common, registry  # noqa: F401  (commands import registers se-lab's built-ins)
+from . import commands, common, local_edits, registry, runtime  # noqa: F401  (commands import registers se-lab's built-ins)
 from .backend.ssh import SSHBackend
 from .context import build_context, is_local_server
 from .runtime import REPO_ROOT
@@ -105,6 +105,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.server and not is_local_server(args.server):
         backend = SSHBackend(args.server, repo_root=REPO_ROOT)
         return backend.proxy_cli(_strip_server_args(argv))
+
+    # Uncommitted edits on a lab checkout must never be silent or unrecoverable. Never blocks a command.
+    local_edits.guard(runtime.REPO_ROOT)
 
     config = build_context(None).config
     return registry.dispatch(_dispatch_name(args), args, config)
