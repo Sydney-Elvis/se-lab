@@ -470,6 +470,13 @@ Both target the same M3Undle instance. Test results are compared suite-by-suite 
 
 ## Guardrail: Where New Lifecycle Code Belongs
 
+`agent.scenario_groups.ScenarioGroup` is the Tier A owner for a reusable context-managed environment.
+Consumers supply `create(case_id)`, `begin(context, case_id, fresh)` and `finish(context, case_id, failed)`
+callbacks for their product's verified isolation and evidence contract. The environment is entered once,
+retired after a case/reset failure, and closed at the group boundary. Failed retirement must succeed before
+another environment is started. Its report records starts, reuses, retirements and per-case durations.
+Use this before adding another per-case container lifecycle; product reset semantics remain in the consumer.
+
 **This section exists because the drift it describes already happened once and cost real
 audit/reconstruction time to find and undo.** family-librarian-lab was scaffolded without going
 through this check, ended up with its own hand-rolled `docker compose ps --format json` parser

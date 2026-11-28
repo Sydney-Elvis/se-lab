@@ -33,6 +33,11 @@ not make a local change in this session, assume it is someone's unfinished work 
 
 ## Keep it generic
 
+- Reuse an existing compatible running scenario group before introducing another container lifecycle.
+  Keep group ownership, failure recovery and lifecycle counts in the shared framework; consumers supply
+  their verified reset/isolation callbacks. Fresh-stack exceptions need an assertion-specific reason and
+  regression coverage. Preserve individual results and selection; verify repetition and changed ordering.
+
 Nothing here may name a product, provider, host, or credential belonging to one product lab. Product-specific
 behavior goes in the product lab, driven by its untracked local registry.
 
