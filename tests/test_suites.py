@@ -409,6 +409,18 @@ def test_select_suites_by_group_unknown_raises_with_available_list():
         select_suites(_selectable_suites(), group="does-not-exist")
 
 
+@pytest.mark.parametrize("selection", [{"group": "core,does-not-exist"}, {"group": "all,does-not-exist"},
+                                       {"only": "core-a,does-not-exist"}])
+def test_select_suites_rejects_a_list_containing_any_unknown_name(selection):
+    with pytest.raises(SystemExit, match="does-not-exist"):
+        select_suites(_selectable_suites(), **selection)
+
+
+def test_select_suites_says_which_group_holds_a_suite_named_as_a_group():
+    with pytest.raises(SystemExit, match="'core-b' is a suite in group 'core'"):
+        select_suites(_selectable_suites(), group="stream-hardening,core-b")
+
+
 def test_select_suites_narrows_to_one_case_within_the_group():
     suites = select_suites(_selectable_suites(), group="core", case="CA-02")
     assert [s.name for s in suites] == ["core-a"]

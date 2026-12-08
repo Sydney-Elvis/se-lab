@@ -453,20 +453,31 @@ def select_suites(
     add_mutually_exclusive_group()) -- this function doesn't re-check it,
     since by the time it's called only one should ever be set.
     """
+    # Every name in a comma-separated list must match. Dropping an unknown one
+    # would report a pass for a run that left suites out.
     if only:
         # Comma-separated too, same as suites_in_group()'s `group` -- e.g.
         # `only="cwa-local,abs"` runs exactly those two named suites.
         requested = {value.strip() for value in only.split(",") if value.strip()}
         selected = [s for s in suites if s.name in requested]
-        if not selected:
+        unknown = sorted(requested - {s.name for s in suites})
+        if unknown or not selected:
             available = ", ".join(s.name for s in suites) or "(none)"
-            raise SystemExit(f"Unknown suite(s) {only!r}. Available: {available}")
+            raise SystemExit(f"Unknown suite(s) {', '.join(unknown) or only!r}. Available: {available}")
     else:
         target_group = group or "all"
         selected = suites_in_group(suites, target_group)
-        if not selected:
+        requested = {value.strip() for value in target_group.split(",") if value.strip()}
+        unknown = sorted(requested - {s.group for s in suites} - {"all"})
+        if unknown or not selected:
             available = ", ".join(sorted({s.group for s in suites})) or "(none)"
-            raise SystemExit(f"Unknown or empty suite group {target_group!r}. Available groups: all, {available}")
+            hints = "".join(
+                f" {s.name!r} is a suite in group {s.group!r}." for s in suites if s.name in unknown
+            )
+            raise SystemExit(
+                f"Unknown or empty suite group {', '.join(unknown) or target_group!r}. "
+                f"Available groups: all, {available}.{hints}"
+            )
 
     if not case:
         return selected
