@@ -32,7 +32,7 @@ base report as opaque.
 from __future__ import annotations
 
 from . import common as lab_common
-from . import registry
+from . import registry, compose
 
 
 class BaseStatus:
@@ -69,43 +69,7 @@ class BaseStatus:
         return lines
 
     def compose_lines(self) -> list[str]:
-        """A compact inventory of services currently running in Compose.
-
-        The raw ``compose ps`` table separates names, health, and ports in a
-        way that is awkward to scan.  Keep those facts on one service line so
-        ``lab status`` answers its primary question immediately.
-        """
-        services = lab_common.compose_services()
-        if not services:
-            return ["Running services: none"]
-
-        rows: list[tuple[str, str, str, str]] = []
-        for service in services:
-            name = str(service.get("Service") or service.get("Name") or "?")
-            state = str(service.get("State") or service.get("Status") or "unknown")
-            health = str(service.get("Health") or "-")
-            ports: list[str] = []
-            for publisher in service.get("Publishers") or []:
-                if not isinstance(publisher, dict) or not publisher.get("PublishedPort"):
-                    continue
-                target = publisher.get("TargetPort", "?")
-                protocol = publisher.get("Protocol", "tcp")
-                ports.append(f"{publisher['PublishedPort']}->{target}/{protocol}")
-            rows.append((name, state, health, ", ".join(ports) or "-"))
-
-        widths = [
-            max(len(heading), *(len(row[index]) for row in rows))
-            for index, heading in enumerate(("SERVICE", "STATE", "HEALTH", "PORTS"))
-        ]
-        header = "  ".join(
-            heading.ljust(widths[index]) for index, heading in enumerate(("SERVICE", "STATE", "HEALTH", "PORTS"))
-        )
-        lines = ["Running services:", f"  {header}"]
-        lines.extend(
-            "  " + "  ".join(value.ljust(widths[index]) for index, value in enumerate(row))
-            for row in rows
-        )
-        return lines
+        return compose.service_lines(lab_common.compose_services(), heading="Running services:", include_status=False)
 
     def print_compose_state(self) -> None:
         """Print a service-first view of the configured Compose stack.

@@ -77,6 +77,9 @@ class _FakeDashboard:
     def record_result(self, **kwargs):
         pass
 
+    def start_case(self, name):
+        pass
+
     def render(self):
         pass
 

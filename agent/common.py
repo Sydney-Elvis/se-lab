@@ -37,6 +37,7 @@ import subprocess
 import sys
 import textwrap
 import time
+import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -345,8 +346,9 @@ def stream_subprocess_to_dashboard(
         bufsize=1,
     )
     assert process.stdout is not None
-    for line in process.stdout:
-        dashboard.print(line.rstrip("\n"))
+    with process.stdout:
+        for line in process.stdout:
+            dashboard.print(line.rstrip("\n"))
     return_code = process.wait()
     result = subprocess.CompletedProcess(command, return_code)
     if check and return_code != 0:
@@ -363,16 +365,23 @@ def load_lab_env() -> dict[str, str]:
     return load_env_file(LAB_ENV_FILE)
 
 
-def load_env_file(path: Path) -> dict[str, str]:
+def load_env_file(path: Path, *, required: bool = False, strict: bool = False, environment: bool = False) -> dict[str, str]:
     values: dict[str, str] = {}
     if not path.exists():
+        if required:
+            raise SystemExit(f"Missing {path}. Copy {path.name}.example to {path.name} and set its required values.")
         return values
-    for raw_line in path.read_text(encoding="utf-8").splitlines():
+    for number, raw_line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
         line = raw_line.strip()
-        if not line or line.startswith("#") or "=" not in line:
+        if not line or line.startswith("#"):
+            continue
+        if "=" not in line or not line.partition("=")[0].strip():
+            if strict:
+                raise SystemExit(f"Invalid {path.name} line {number}: expected NAME=VALUE.")
             continue
         key, value = line.split("=", 1)
-        values[key.strip()] = value.strip()
+        key, value = key.strip(), value.strip()
+        values[key] = os.environ.get(key, value) if environment else value
     return values
 
 
@@ -726,6 +735,7 @@ def run(
                         _COMMAND_PROGRESS_CALLBACK(command, detail)
                         last_render = now
         finally:
+            process.stdout.close()
             if log_stream:
                 log_stream.close()
         return_code = process.wait()
@@ -787,14 +797,12 @@ def detect_compose_base_command() -> list[str]:
 
 
 def compose_command(*args: str, extra_compose_files: Sequence[Path] = ()) -> list[str]:
+    from . import compose
+
     ensure_layout()
     ensure_runtime_ready_for_compose()
-    base = detect_compose_base_command()
-    cmd = [*base, "-p", project_name(), "-f", str(runtime_compose_file())]
-    for extra in extra_compose_files:
-        cmd += ["-f", str(extra)]
-    cmd += ["--env-file", str(runtime_env_file()), *args]
-    return cmd
+    return compose.command(*args, project=project_name(), files=[runtime_compose_file(), *extra_compose_files],
+                           env_file=runtime_env_file(), base_command=detect_compose_base_command())
 
 
 def ensure_runtime_ready_for_compose() -> None:
@@ -1328,6 +1336,40 @@ def git_commit(path: Path, *, short: bool = False) -> str | None:
     return result.stdout.strip() or None
 
 
+def source_build_stamp(source_dir_env: str | None, source_dir: Path) -> dict[str, str]:
+    """Tier B: derive build identity environment names from a consumer's source-directory setting."""
+    if not source_dir_env or not source_dir_env.endswith("_SOURCE_DIR"):
+        return {}
+    revision = git_commit(source_dir)
+    if not revision:
+        return {}
+    prefix = source_dir_env.removesuffix("_SOURCE_DIR")
+    stamp = {f"{prefix}_BUILD_REVISION": revision}
+    date = run_capture(["git", "show", "-s", "--format=%cI", "HEAD"], cwd=source_dir, check=False, quiet=True)
+    if date.returncode == 0 and date.stdout.strip():
+        stamp[f"{prefix}_BUILD_DATE"] = date.stdout.strip()
+    return stamp
+
+
+def unique_project_name(prefix: str, case_id: str | None = None) -> str:
+    """Tier B: collision-resistant scenario names even on clocks with coarse resolution."""
+    from .compose import validate_project_name
+
+    label = f"{prefix}-{case_id.lower()}" if case_id else prefix
+    validate_project_name(label)
+    return f"{label}-{datetime.now(UTC).strftime('%Y%m%d%H%M%S%f')}{uuid.uuid4().hex[:8]}"
+
+
+def tcp_port(values: dict[str, str], key: str, default: int) -> int:
+    try:
+        port = int(values.get(key, str(default)))
+    except ValueError as error:
+        raise SystemExit(f"{key} must be a valid TCP port.") from error
+    if not 1 <= port <= 65535:
+        raise SystemExit(f"{key} must be between 1 and 65535.")
+    return port
+
+
 def repo_current_branch(key: str | None = None) -> str | None:
     return git_branch(repo_dir(key))
 
@@ -1432,10 +1474,13 @@ def resolve_build_target(target: str, repo_url: str | None = None) -> tuple[str,
     raise SystemExit(f"'{target}' is neither a tag nor a branch on origin after fetching.\nCheck the name, or build the current checkout with './lab build --local'.")
 
 
-def git_prepare_branch(branch: str) -> None:
-    target = repo_dir()
+def git_prepare_branch(branch: str, key: str | None = None) -> None:
+    target = repo_dir() if key is None else repo_dir(key=key)
     run(["git", "fetch", "--prune", "origin"], cwd=target)
-    git_assert_remote_branch(branch)
+    if key is None:
+        git_assert_remote_branch(branch)
+    else:
+        git_assert_remote_branch(branch, key=key)
     run(["git", "reset", "--hard"], cwd=target)
     run(["git", "clean", "-ffdx"], cwd=target)
     run(["git", "checkout", "-B", branch, f"origin/{branch}"], cwd=target)

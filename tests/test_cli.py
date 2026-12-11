@@ -18,9 +18,19 @@ from agent.settings.plugin import SettingsPlugin
 def test_cli_loads_and_registers_builtin_commands():
     top, groups = registry.grouped_commands()
     top_names = {c.name for c in top}
-    assert {"discover", "down"} <= top_names
+    assert {"discover", "down", "sync"} <= top_names
     grouped_names = {c.name for subs in groups.values() for c in subs}
-    assert {"artifacts list", "doctor config", "report latest", "clients status", "settings export", "settings import"} <= grouped_names
+    assert {"artifacts list", "doctor config", "report latest", "report failed", "clients status", "settings export", "settings import"} <= grouped_names
+
+
+def test_sync_dispatches_to_shared_implementation(monkeypatch):
+    from agent import local_edits, runtime
+
+    seen = []
+    monkeypatch.setattr(local_edits, "guard", lambda _: None)
+    monkeypatch.setattr(local_edits, "sync", lambda root, **kwargs: seen.append((root, kwargs)) or 7)
+    assert cli.main(["sync", "--stash"]) == 7
+    assert seen == [(runtime.REPO_ROOT, {"stash": True})]
 
 
 def test_build_parser_accepts_help_without_error():

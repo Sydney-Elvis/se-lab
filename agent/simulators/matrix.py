@@ -200,6 +200,21 @@ def wait_for_ready(base_url: str, *, timeout: float = 60.0) -> bool:
     return False
 
 
+def ensure_element_config(directory: Path, homeserver_url: str, *, server_name: str, brand: str = "Lab Element") -> Path:
+    """Generate browser-facing Element configuration without changing an unchanged file."""
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / "config.json"
+    text = json.dumps({
+        "default_server_config": {"m.homeserver": {"base_url": homeserver_url, "server_name": server_name}},
+        "brand": brand, "disable_custom_urls": True, "disable_guests": True,
+        "disable_3pid_login": True, "show_labs_settings": False,
+    }, indent=2) + "\n"
+    if not path.exists() or path.read_text(encoding="utf-8") != text:
+        path.write_text(text, encoding="utf-8")
+    path.chmod(0o644)
+    return path
+
+
 class MatrixApiError(RuntimeError):
     """A non-2xx response from the homeserver, with the parsed error body when available."""
 

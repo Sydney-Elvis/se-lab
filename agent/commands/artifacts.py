@@ -39,7 +39,7 @@ def handle_artifacts_list(args: argparse.Namespace, config: Config) -> int:
         metadata = data.get("metadata", {}) if isinstance(data, dict) else {}
         suites = data.get("suites", []) if isinstance(data, dict) else []
         status = "pass"
-        if any(isinstance(suite, dict) and suite.get("status") == "fail" for suite in suites):
+        if any(isinstance(suite, dict) and str(suite.get("status", "")).lower() == "fail" for suite in suites):
             status = "fail"
         rows.append({
             "run_id": metadata.get("run_id") or summary_path.parent.name,

@@ -396,6 +396,14 @@ Schema is product-agnostic. Product labs write results using the `RunContext` AP
 
 ### Reporting (`agent/reporting/`)
 
+- `suites.write_suite_run_summary()` persists a complete run, including per-suite result paths, timing, counts,
+  setup failures, result drift, product/lab identities and the latest-run pointer. Product commands call it once
+  before teardown; they own their run directory and supply product metadata. This is Tier A/B shared mechanism.
+- `report failed [--from-run ID_OR_PATH] [--include-skipped]` reads that record, legacy suite-run records or old
+  adhoc case files. Shared case-log lookup bounds scenario folders by the run's start/end times and matches case
+  IDs on a delimiter, so a newer or similarly named case cannot supply another run's logs.
+- `sync [--stash]` is already a built-in: fast-forward the product-lab checkout and update its pinned submodules,
+  preserving local edits through the shared `local_edits` mechanism. Consumer labs must not register a copy.
 - Per-run markdown report
 - AI metrics log (task type, model, latency, tokens)
 - Drift warnings when declared suite totals don't match actual
@@ -534,3 +542,44 @@ hand-rolled the same suite/case-selection logic, and a stale pin is exactly what
 hand-rolled copy exist again in the interim. Bump a product lab's se-lab pin regularly (not only
 when a specific new feature is needed), and when you bump it, actually check the commits crossed
 for anything the product lab should now delete its own copy of.
+
+
+## Shared consumer operations
+
+Use the shared APIs below before adding a product-local implementation. These are Tier A mechanisms or Tier B
+mechanisms with consumer-supplied names, files and settings. They do not choose providers, product routes or readiness policy.
+
+| Module | Shared responsibility | Consumer supplies |
+| --- | --- | --- |
+| `agent.compose` | Explicit-project Compose argv/execution, UTF-8 capture, live dashboard routing, service inventory, container/image identity, published-port conflict diagnostics | Project, ordered files, profiles, environment, expected services and exclusions |
+| `agent.compose.Stack`, `ordered_stacks`, `up_stacks`, `down_stacks` | Deduplicate stack definitions, start in dependency order, recreate running dependents after their shared base changes, stop in reverse order | Ordered dependency chains, container/run callbacks and source-environment preparation |
+| `agent.diagnostics` | Redact explicit/configured secrets and save Compose state/config/log artifacts | Secret names, command callback, destination directory and product result schema |
+| `agent.volumes` | Read-only inspection and verified copy migration that keeps the source, refuses populated targets/unrelated writers, and marks only verified copies | Source/target/marker, allowed service, Docker callback, helper image and labels |
+| `agent.http` | Raw HTTP with JSON/basic/bearer support, response bodies for HTTP errors, dropped-connection handling, simple probes | URL, request, timeout; product sessions, cookies, CSRF and endpoint contracts stay in product clients |
+| `agent.polling` | Bounded condition polling and useful timeout errors | Observation predicate, interval, deadline and product-facing exception mapping |
+| `agent.fixtures.tls` | Disposable CA/server/untrusted material, CRL generation/serving, unique issuer identity, trust-bundle extension and validated cache reuse | DNS/IP names, CRL endpoint, validity, image and trust mounts |
+| `agent.fixtures.ssh` | Idempotent disposable Ed25519 keypairs and restoration of a missing public key | Directory and optional comment |
+| `agent.simulators.matrix.ensure_element_config` | Idempotent browser-facing Element configuration | Homeserver URL/name and display brand |
+| `agent.common` | Strict/required environment loading with shell precedence, keyed branch preparation, build stamps, collision-resistant project names and TCP port validation | Configuration path, checkout key, environment names and name prefix |
+
+`compose.run()` deliberately accepts explicit project/files instead of forcing every consumer through the one-stack runtime
+layout used by `common.compose_command()`. A consumer's wrapper should only map its paths, profiles and environment:
+
+```python
+from pathlib import Path
+from agent import compose
+
+compose.run("up", "--wait", project="example-case", files=[Path("base.yaml"), Path("fixture.yaml")],
+            env_file=Path("lab.env"), values={"EXAMPLE_PORT": "18080"}, profiles=["test"])
+```
+
+Use `tls.generate_test_certificates()` for fresh run-owned fixtures. Use `tls.ensure_test_certificates()` when reusing
+running services: matching material is retained only while its chain, CRL and keypairs validate with a one-day expiry
+margin. Changed settings, expiry, a missing CRL or incomplete material causes regeneration. Publish a CRL URL when the
+client checks revocation. Both APIs create unique issuer names on renewal so a persistent client CRL cache cannot mix
+different CA keys with the same issuer identity. `write_image_ca_bundle()` adds the test CA to the image's existing trust
+store rather than removing its public roots. Callers own the lifetime of any CRL server.
+
+Keep domain-specific setup in the consumer: provider registry fields and selectors, reader/authentication setup, catalogue
+and acquisition fixtures, database schemas/reset rules, destination wiring, required health states, and the product's
+artifact record contents. Thin adapters that choose those inputs are intentional; copies of the mechanisms above are not.

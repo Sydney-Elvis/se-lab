@@ -12,6 +12,7 @@ from typing import Any
 from .. import registry
 from ..config import Config
 from ..reporting.metrics import read_jsonl
+from ..reporting.suites import render_failed_cases, resolve_failure_summary
 from .. import common as lab_common
 from .support import read_json, resolve_summary_path
 
@@ -24,6 +25,21 @@ def _configure_run(parser: argparse.ArgumentParser) -> None:
 def handle_report_run(args: argparse.Namespace, config: Config) -> int:
     summary_path = resolve_summary_path(args.from_run)
     print(summary_path.read_text(encoding="utf-8"))
+    return 0
+
+
+def _configure_failed(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--from-run", default=None, help="Run ID, summary path or results directory (default: latest run)")
+    parser.add_argument("--include-skipped", action="store_true", help="Also list skipped cases")
+
+
+@registry.command("report failed", help="Show failed cases, suite errors and saved logs from a run", configure=_configure_failed)
+def handle_report_failed(args: argparse.Namespace, config: Config) -> int:
+    try:
+        print(render_failed_cases(resolve_failure_summary(args.from_run), include_skipped=args.include_skipped), flush=True)
+    except (OSError, ValueError) as error:
+        print(f"Could not read run failures: {error}", file=sys.stderr, flush=True)
+        return 1
     return 0
 
 

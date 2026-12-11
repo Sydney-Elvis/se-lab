@@ -80,7 +80,22 @@ cp se-lab/lab.env.example lab.env
 
 ./lab --help
 ./lab --version   # git branch/commit of your product lab and the se-lab framework nested in it
+./lab sync        # fast-forward the lab checkout and update its pinned submodules
+./lab report latest
+./lab report failed                       # failures and saved case logs from the latest run
+./lab report failed --include-skipped
+./lab report failed --from-run RUN_ID      # also accepts a summary path or results directory
 ```
+
+`sync` is a shared command. It refuses when tracked files have local edits; `sync --stash` saves those edits before
+updating and prints how to recover them. Neither form discards local work. It updates submodules to the revisions
+pinned by the product lab, rather than tracking each submodule's newest branch automatically.
+
+Product run commands call `agent.reporting.suites.write_suite_run_summary()` once with the complete suite results,
+before tearing containers down. It writes `summary.json` beside the per-suite JSON files and updates the shared
+latest-run pointer. Give each run its own results directory to preserve history. `report failed` also understands
+older `results-suite-run.json` directories and pre-summary `artifacts/adhoc/results-*.json` files. Those old adhoc
+files have no run boundary and may contain results left by different runs; new runs should use the summary writer.
 
 se-lab itself registers no `status` command — `status`/`run`/`build`/etc. are each product lab's
 own responsibility to register (see `docs/design.md`'s plugin interface example), built on top
@@ -127,3 +142,11 @@ list (`--base-dir`, `--extra-packages`, etc.).
 ## Status
 
 Under active development. API and plugin interfaces are not yet stable.
+
+
+## Shared harness APIs
+
+Explicit-project Compose execution, dependency stack lifecycles, diagnostic capture/redaction, safe volume migration,
+HTTP/polling helpers, TLS/CRL/SSH credentials, Element configuration, keyed checkout preparation and build identities are
+framework APIs. See [Shared consumer operations](docs/design.md#shared-consumer-operations) for the ownership map and
+examples. Consumers should supply product policy to these APIs instead of maintaining local copies.
